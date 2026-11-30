@@ -143,6 +143,7 @@ public class ExcelExportService {
             case "PENDING_FIX" -> "待修复";
             case "FIXING" -> "修复中";
             case "PENDING_VERIFY" -> "待验证";
+            case "DEFERRED" -> "已延期";
             case "CLOSED" -> "已关闭";
             default -> status;
         };

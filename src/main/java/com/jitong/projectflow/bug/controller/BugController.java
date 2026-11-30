@@ -8,6 +8,7 @@ import com.jitong.projectflow.bug.dto.BugCommentResponse;
 import com.jitong.projectflow.bug.dto.BugCreateRequest;
 import com.jitong.projectflow.bug.dto.BugFixRequest;
 import com.jitong.projectflow.bug.dto.BugResolveRequest;
+import com.jitong.projectflow.bug.dto.BugReopenRequest;
 import com.jitong.projectflow.bug.dto.BugQueryRequest;
 import com.jitong.projectflow.bug.dto.BugResponse;
 import com.jitong.projectflow.bug.dto.BugSummaryResponse;
@@ -104,11 +105,11 @@ public class BugController {
         return ApiResponse.success(bugService.close(id), MDC.get("traceId"));
     }
 
-    @Operation(summary = "重新打开 Bug",
-            description = "将已关闭的 Bug 状态重置为待修复，只有创建人或系统管理员可操作。")
+    @Operation(summary = "重新激活 Bug",
+            description = "将已关闭、待验证或已延期的 Bug 重置为待修复，可选指定处理人与填写原因；只有创建人或系统管理员可操作。")
     @PatchMapping("/{id:\\d+}/reopen")
-    public ApiResponse<BugResponse> reopen(@PathVariable Long id) {
-        return ApiResponse.success(bugService.reopen(id), MDC.get("traceId"));
+    public ApiResponse<BugResponse> reopen(@PathVariable Long id, @RequestBody(required = false) BugReopenRequest request) {
+        return ApiResponse.success(bugService.reopen(id, request), MDC.get("traceId"));
     }
 
     @Operation(summary = "删除 Bug",
@@ -127,7 +128,7 @@ public class BugController {
     }
 
     @Operation(summary = "解决 Bug",
-            description = "填写解决方案、解决日期和备注，Bug 状态变更为待验证，并通知创建人验证。")
+            description = "延期处理时变为已延期并通知创建人；其他方案变为待验证并通知创建人验证。")
     @PostMapping("/{id:\\d+}/resolve")
     public ApiResponse<BugResponse> resolve(@PathVariable Long id, @Valid @RequestBody BugResolveRequest request) {
         return ApiResponse.success(bugService.resolve(id, request), MDC.get("traceId"));
