@@ -617,7 +617,6 @@ public class BugService {
         return switch (status == null ? "" : status) {
             case "PENDING_FIX" -> "待修复";
             case "FIXING" -> "修复中";
-            case "DEFERRED" -> "已延期";
             case "PENDING_VERIFY" -> "待验证";
             case "DEFERRED" -> "已延期";
             case "CLOSED" -> "已关闭";
