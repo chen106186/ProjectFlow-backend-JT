@@ -7,6 +7,7 @@ import com.jitong.projectflow.bug.dto.BugCommentCreateRequest;
 import com.jitong.projectflow.bug.dto.BugCommentResponse;
 import com.jitong.projectflow.bug.dto.BugCreateRequest;
 import com.jitong.projectflow.bug.dto.BugFixRequest;
+import com.jitong.projectflow.bug.dto.BugReopenRequest;
 import com.jitong.projectflow.bug.dto.BugResolveRequest;
 import com.jitong.projectflow.bug.dto.BugQueryRequest;
 import com.jitong.projectflow.bug.dto.BugResponse;
@@ -104,11 +105,12 @@ public class BugController {
         return ApiResponse.success(bugService.close(id), MDC.get("traceId"));
     }
 
-    @Operation(summary = "重新打开 Bug",
-            description = "将已关闭的 Bug 状态重置为待修复，只有创建人或系统管理员可操作。")
+    @Operation(summary = "重新打开/激活 Bug",
+            description = "将已关闭、待验证或已延期的 Bug 状态重置为待修复，支持重新指定处理人和填写激活原因。")
     @PatchMapping("/{id:\\d+}/reopen")
-    public ApiResponse<BugResponse> reopen(@PathVariable Long id) {
-        return ApiResponse.success(bugService.reopen(id), MDC.get("traceId"));
+    public ApiResponse<BugResponse> reopen(@PathVariable Long id,
+                                           @RequestBody(required = false) BugReopenRequest request) {
+        return ApiResponse.success(bugService.reopen(id, request), MDC.get("traceId"));
     }
 
     @Operation(summary = "删除 Bug",
