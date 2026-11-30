@@ -147,6 +147,21 @@ class ExcelExportServiceTest {
     }
 
     @Test
+    void exportBugsLabelsDeferredStatus() {
+        BugQueryRequest request = new BugQueryRequest();
+        BugResponse bug = BugResponse.builder().id(2L).title("延期缺陷")
+                .status("DEFERRED").priority("MEDIUM").solution("DEFERRED").build();
+        when(bugService.list(request)).thenReturn(new PageResult<>(1, 1, 200, List.of(bug)));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        exportService.exportBugs(request, out);
+
+        List<BugExportRow> rows = EasyExcel.read(new ByteArrayInputStream(out.toByteArray()))
+                .head(BugExportRow.class).sheet().doReadSync();
+        assertThat(rows.getFirst().getStatus()).isEqualTo("已延期");
+    }
+
+    @Test
     void deniedGanttExportDoesNotReadNodesOrWriteOutput() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         when(businessAccessService.canReadProject(17L)).thenReturn(false);

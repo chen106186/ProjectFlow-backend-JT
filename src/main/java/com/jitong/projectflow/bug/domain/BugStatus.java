@@ -5,5 +5,6 @@ public enum BugStatus {
     FIXING,
     DEFERRED,
     PENDING_VERIFY,
+    DEFERRED,
     CLOSED
 }

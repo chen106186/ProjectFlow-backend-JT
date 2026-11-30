@@ -6,10 +6,10 @@ import com.jitong.projectflow.bug.domain.BugStatus;
 import com.jitong.projectflow.bug.dto.BugAssignRequest;
 import com.jitong.projectflow.bug.dto.BugCommentCreateRequest;
 import com.jitong.projectflow.bug.dto.BugUpdateRequest;
+import com.jitong.projectflow.bug.dto.BugResolveRequest;
+import com.jitong.projectflow.bug.dto.BugReopenRequest;
 import com.jitong.projectflow.bug.dto.BugQueryRequest;
 import com.jitong.projectflow.bug.dto.BugCreateRequest;
-import com.jitong.projectflow.bug.dto.BugReopenRequest;
-import com.jitong.projectflow.bug.dto.BugResolveRequest;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
@@ -173,6 +173,93 @@ class BugServiceTest {
     }
 
     @Test
+    void deferredResolutionKeepsAssigneeAndNotifiesCreator() {
+        CurrentUserContext.set(2002L);
+        BugEntity bug = bug(10L);
+        when(bugMapper.selectById(10L)).thenReturn(bug);
+        BugResolveRequest request = new BugResolveRequest();
+        request.setSolution("DEFERRED");
+        request.setResolvedDate(LocalDate.of(2026, 12, 1));
+
+        bugService.resolve(10L, request);
+
+        assertThat(bug.getStatus()).isEqualTo("DEFERRED");
+        assertThat(bug.getAssigneeId()).isEqualTo(2002L);
+        verify(noticeService).create(1001L, NoticeType.BUG_ASSIGNED,
+                "缺陷「Login fails」已标记为延期处理",
+                "所属项目：未知项目　｜　预计日期：2026-12-01", "Bug", 10L);
+    }
+
+    @Test
+    void otherResolutionDefaultsAssigneeToCreator() {
+        CurrentUserContext.set(2002L);
+        BugEntity bug = bug(10L);
+        when(bugMapper.selectById(10L)).thenReturn(bug);
+        BugResolveRequest request = new BugResolveRequest();
+        request.setSolution("RESOLVED");
+        request.setResolvedDate(LocalDate.of(2026, 11, 30));
+
+        bugService.resolve(10L, request);
+
+        assertThat(bug.getStatus()).isEqualTo("PENDING_VERIFY");
+        assertThat(bug.getAssigneeId()).isEqualTo(1001L);
+        verify(noticeService).create(1001L, NoticeType.BUG_ASSIGNED,
+                "缺陷「Login fails」已提交处理，待您验证",
+                "所属项目：未知项目　｜　处理人：未知用户", "Bug", 10L);
+    }
+
+    @Test
+    void reopenDeferredCanReassignWithReason() {
+        CurrentUserContext.set(1001L);
+        BugEntity bug = bug(10L);
+        bug.setStatus("DEFERRED");
+        when(bugMapper.selectById(10L)).thenReturn(bug);
+        BugReopenRequest request = new BugReopenRequest();
+        request.setAssigneeId(3003L);
+        request.setReason("本期处理");
+
+        bugService.reopen(10L, request);
+
+        assertThat(bug.getStatus()).isEqualTo("PENDING_FIX");
+        assertThat(bug.getAssigneeId()).isEqualTo(3003L);
+        verify(businessAccessService).requireBugClose(bug);
+        verify(operationLogService).record("bug", "Bug", 10L, "UPDATE_STATUS",
+                "Bug状态由已延期重新激活为待修复：Login fails，原因：本期处理");
+        verify(noticeService).create(3003L, NoticeType.BUG_ASSIGNED,
+                "缺陷「Login fails」已重新激活，待您处理", "所属项目：未知项目，原因：本期处理", "Bug", 10L);
+    }
+
+    @Test
+    void reopenPendingVerifyWithoutBodyKeepsAssigneeAndRequiresCreatorPermission() {
+        CurrentUserContext.set(1001L);
+        BugEntity bug = bug(10L);
+        bug.setStatus("PENDING_VERIFY");
+        when(bugMapper.selectById(10L)).thenReturn(bug);
+
+        bugService.reopen(10L, null);
+
+        assertThat(bug.getStatus()).isEqualTo("PENDING_FIX");
+        assertThat(bug.getAssigneeId()).isEqualTo(2002L);
+        verify(businessAccessService).requireBugClose(bug);
+    }
+
+    @Test
+    void assigneeCannotReactivateDeferredBugThroughOrdinaryUpdate() {
+        CurrentUserContext.set(2002L);
+        BugEntity bug = bug(10L);
+        bug.setStatus("DEFERRED");
+        when(bugMapper.selectById(10L)).thenReturn(bug);
+        doThrow(new BusinessException(ErrorCode.FORBIDDEN, "无激活权限"))
+                .when(businessAccessService).requireBugClose(bug);
+        BugUpdateRequest request = new BugUpdateRequest();
+        request.setStatus("PENDING_FIX");
+
+        assertThatThrownBy(() -> bugService.update(10L, request)).isInstanceOf(BusinessException.class);
+        assertThat(bug.getStatus()).isEqualTo("DEFERRED");
+        verify(bugMapper, never()).updateById(any(BugEntity.class));
+    }
+
+    @Test
     void mineOnlyAddsGroupedOwnerOrAssigneeFilterEvenForViewAllUsers() {
         CurrentUserContext.set(1001L);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), BugEntity.class);
@@ -267,63 +354,6 @@ class BugServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("创建时间的开始日期不能晚于结束日期");
         verify(bugMapper, never()).selectPage(any(), any());
-    }
-
-    @Test
-    void resolveDeferredMovesToDeferredAndKeepsAssignee() {
-        CurrentUserContext.set(2002L);
-        BugEntity bug = bug(10L);
-        when(bugMapper.selectById(10L)).thenReturn(bug);
-        BugResolveRequest request = new BugResolveRequest();
-        request.setSolution("DEFERRED");
-        request.setResolvedDate(LocalDate.of(2026, 12, 10));
-        request.setRemark("<p>下版本处理</p>");
-
-        bugService.resolve(10L, request);
-
-        assertThat(bug.getStatus()).isEqualTo(BugStatus.DEFERRED.name());
-        assertThat(bug.getAssigneeId()).isEqualTo(2002L);
-        assertThat(bug.getSolution()).isEqualTo("DEFERRED");
-        verify(noticeService).create(1001L, NoticeType.BUG_ASSIGNED,
-                "缺陷「Login fails」已标记为延期处理", "所属项目：未知项目　｜　处理人：未知用户", "Bug", 10L);
-    }
-
-    @Test
-    void resolveCompletedAutoAssignsBackToCreatorAndMovesToPendingVerify() {
-        CurrentUserContext.set(2002L);
-        BugEntity bug = bug(10L);
-        bug.setStatus(BugStatus.DEFERRED.name());
-        when(bugMapper.selectById(10L)).thenReturn(bug);
-        BugResolveRequest request = new BugResolveRequest();
-        request.setSolution("RESOLVED");
-        request.setResolvedDate(LocalDate.of(2026, 12, 12));
-
-        bugService.resolve(10L, request);
-
-        assertThat(bug.getStatus()).isEqualTo(BugStatus.PENDING_VERIFY.name());
-        assertThat(bug.getAssigneeId()).isEqualTo(1001L);
-        verify(noticeService).create(1001L, NoticeType.BUG_ASSIGNED,
-                "缺陷「Login fails」已提交处理，待您验证", "所属项目：未知项目　｜　处理人：未知用户", "Bug", 10L);
-    }
-
-    @Test
-    void reopenFromPendingVerifyActivatesBugAndReassignsDeveloper() {
-        CurrentUserContext.set(1001L);
-        BugEntity bug = bug(10L);
-        bug.setStatus(BugStatus.PENDING_VERIFY.name());
-        bug.setAssigneeId(1001L);
-        when(bugMapper.selectById(10L)).thenReturn(bug);
-        BugReopenRequest request = new BugReopenRequest();
-        request.setAssigneeId(2002L);
-        request.setReason("验证仍可复现");
-
-        bugService.reopen(10L, request);
-
-        assertThat(bug.getStatus()).isEqualTo(BugStatus.PENDING_FIX.name());
-        assertThat(bug.getAssigneeId()).isEqualTo(2002L);
-        verify(businessAccessService).requireBugClose(bug);
-        verify(noticeService).create(2002L, NoticeType.BUG_ASSIGNED,
-                "缺陷「Login fails」已重新激活，请继续处理", "所属项目：未知项目　｜　操作人：未知用户", "Bug", 10L);
     }
 
     private BugEntity bug(Long id) {

@@ -82,6 +82,7 @@ public class DictService {
                 BugStatus.FIXING.name(), "修复中",
                 BugStatus.DEFERRED.name(), "已延期",
                 BugStatus.PENDING_VERIFY.name(), "待验证",
+                BugStatus.DEFERRED.name(), "已延期",
                 BugStatus.CLOSED.name(), "已关闭")));
         add("bugPriority", "Bug 优先级", items(TaskPriority.values(), priorityLabels()));
         add("requirementStatus", "需求状态", items(RequirementStatus.values(), Map.of(

@@ -303,33 +303,21 @@ public class BugService {
     public BugResponse reopen(Long id, BugReopenRequest request) {
         BugEntity entity = requireBug(id);
         String oldStatus = entity.getStatus();
-        boolean isClosed = BugStatus.CLOSED.name().equals(oldStatus);
-        boolean isPendingVerify = BugStatus.PENDING_VERIFY.name().equals(oldStatus);
-        boolean isDeferred = BugStatus.DEFERRED.name().equals(oldStatus);
-        if (!isClosed && !isPendingVerify && !isDeferred) {
+        if (!Set.of(BugStatus.CLOSED.name(), BugStatus.PENDING_VERIFY.name(), BugStatus.DEFERRED.name()).contains(oldStatus)) {
             throw new BusinessException(ErrorCode.CONFLICT, "仅已关闭、待验证或已延期的 Bug 可以重新激活");
         }
-        if (isPendingVerify) {
-            businessAccessService.requireBugClose(entity);
-        }
+        Long assigneeId = request == null ? null : request.getAssigneeId();
         transition(entity, BugStatus.PENDING_FIX.name());
-        if (request != null && request.getAssigneeId() != null) {
-            entity.setAssigneeId(request.getAssigneeId());
-        }
+        if (assigneeId != null) entity.setAssigneeId(assigneeId);
         entity.setUpdatedBy(CurrentUserContext.userIdOrNull());
         bugMapper.updateById(entity);
-        String reasonSuffix = request != null && StringUtils.hasText(request.getReason())
-                ? "，原因：" + request.getReason().trim()
-                : "";
-        String logContent = isClosed
-                ? "Bug已关闭状态重新打开为待修复：" + entity.getTitle() + reasonSuffix
-                : "Bug状态由" + bugStatusLabel(oldStatus) + "重新激活为待修复：" + entity.getTitle() + reasonSuffix;
-        operationLogService.record("bug", "Bug", id, "REOPEN", logContent);
+        String reason = request != null && StringUtils.hasText(request.getReason()) ? "，原因：" + request.getReason().trim() : "";
+        operationLogService.record("bug", "Bug", id, "UPDATE_STATUS",
+                "Bug状态由" + bugStatusLabel(oldStatus) + "重新激活为待修复：" + entity.getTitle() + reason);
         if (entity.getAssigneeId() != null && !entity.getAssigneeId().equals(CurrentUserContext.userId())) {
             noticeService.create(entity.getAssigneeId(), NoticeType.BUG_ASSIGNED,
-                    "缺陷「" + entity.getTitle() + "」已重新激活，请继续处理",
-                    "所属项目：" + resolveProjectName(entity.getProjectId()) + "　｜　操作人："
-                            + resolveUserName(CurrentUserContext.userIdOrNull()), "Bug", id);
+                    "缺陷「" + entity.getTitle() + "」已重新激活，待您处理",
+                    "所属项目：" + resolveProjectName(entity.getProjectId()) + reason, "Bug", id);
         }
         return getById(id);
     }
@@ -366,23 +354,26 @@ public class BugService {
         ensureMutable(entity);
         businessAccessService.requireBugEdit(entity);
         String oldStatus = entity.getStatus();
-        boolean isDeferred = "DEFERRED".equals(request.getSolution());
         entity.setSolution(request.getSolution());
         entity.setResolvedDate(request.getResolvedDate());
         entity.setResolveRemark(request.getRemark());
+        boolean deferred = "DEFERRED".equals(request.getSolution());
         if (request.getAssigneeId() != null) {
             entity.setAssigneeId(request.getAssigneeId());
-        } else if (!isDeferred && entity.getCreatorId() != null) {
+        } else if (!deferred && entity.getCreatorId() != null) {
             entity.setAssigneeId(entity.getCreatorId());
         }
-        BugStatus targetStatus = isDeferred ? BugStatus.DEFERRED : BugStatus.PENDING_VERIFY;
-        transition(entity, targetStatus.name());
+        transition(entity, deferred ? BugStatus.DEFERRED.name() : BugStatus.PENDING_VERIFY.name());
         entity.setUpdatedBy(CurrentUserContext.userIdOrNull());
         bugMapper.updateById(entity);
-        String logContent = isDeferred
-                ? "Bug状态由" + bugStatusLabel(oldStatus) + "变为已延期（延期处理）：" + entity.getTitle()
-                : "Bug状态由" + bugStatusLabel(oldStatus) + "变为待验证（已解决）：" + entity.getTitle();
-        operationLogService.record("bug", "Bug", id, "UPDATE_STATUS", logContent);
+        operationLogService.record("bug", "Bug", id, "UPDATE_STATUS",
+                "Bug状态由" + bugStatusLabel(oldStatus) + "变为" + bugStatusLabel(entity.getStatus())
+                        + "（" + request.getSolution() + "）：" + entity.getTitle());
+        if (deferred && entity.getCreatorId() != null && !entity.getCreatorId().equals(CurrentUserContext.userId())) {
+            noticeService.create(entity.getCreatorId(), NoticeType.BUG_ASSIGNED,
+                    "缺陷「" + entity.getTitle() + "」已标记为延期处理",
+                    "所属项目：" + resolveProjectName(entity.getProjectId()) + "　｜　预计日期：" + request.getResolvedDate(), "Bug", id);
+        }
         return getById(id);
     }
 
@@ -449,6 +440,9 @@ public class BugService {
             }
             businessAccessService.requireBugClose(entity);
             entity.setClosedAt(null);
+        } else if (target == BugStatus.PENDING_FIX
+                && (source == BugStatus.PENDING_VERIFY || source == BugStatus.DEFERRED)) {
+            businessAccessService.requireBugClose(entity);
         } else if (target == BugStatus.CLOSED) {
             businessAccessService.requireBugClose(entity);
             entity.setClosedAt(LocalDateTime.now());
@@ -460,12 +454,6 @@ public class BugService {
                 && !entity.getCreatorId().equals(CurrentUserContext.userId())) {
             noticeService.create(entity.getCreatorId(), NoticeType.BUG_ASSIGNED,
                     "缺陷「" + entity.getTitle() + "」已提交处理，待您验证",
-                    "所属项目：" + resolveProjectName(entity.getProjectId()) + "　｜　处理人："
-                            + resolveUserName(CurrentUserContext.userIdOrNull()), "Bug", entity.getId());
-        } else if (target == BugStatus.DEFERRED && entity.getCreatorId() != null
-                && !entity.getCreatorId().equals(CurrentUserContext.userId())) {
-            noticeService.create(entity.getCreatorId(), NoticeType.BUG_ASSIGNED,
-                    "缺陷「" + entity.getTitle() + "」已标记为延期处理",
                     "所属项目：" + resolveProjectName(entity.getProjectId()) + "　｜　处理人："
                             + resolveUserName(CurrentUserContext.userIdOrNull()), "Bug", entity.getId());
         }
@@ -631,6 +619,7 @@ public class BugService {
             case "FIXING" -> "修复中";
             case "DEFERRED" -> "已延期";
             case "PENDING_VERIFY" -> "待验证";
+            case "DEFERRED" -> "已延期";
             case "CLOSED" -> "已关闭";
             default -> status;
         };

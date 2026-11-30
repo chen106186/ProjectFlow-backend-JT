@@ -29,6 +29,15 @@ class DictServiceTest {
     }
 
     @Test
+    void bugStatusIncludesDeferredLabel() {
+        assertThat(dictService.getByType("bugStatus").items())
+                .anySatisfy(item -> {
+                    assertThat(item.value()).isEqualTo("DEFERRED");
+                    assertThat(item.label()).isEqualTo("已延期");
+                });
+    }
+
+    @Test
     void rejectsUnknownType() {
         assertThatThrownBy(() -> dictService.getByType("unknown"))
                 .isInstanceOf(BusinessException.class)
