@@ -358,12 +358,12 @@ public class BugService {
         entity.setResolvedDate(request.getResolvedDate());
         entity.setResolveRemark(request.getRemark());
         boolean deferred = "DEFERRED".equals(request.getSolution());
+        transition(entity, deferred ? BugStatus.DEFERRED.name() : BugStatus.PENDING_VERIFY.name());
         if (request.getAssigneeId() != null) {
             entity.setAssigneeId(request.getAssigneeId());
         } else if (!deferred && entity.getCreatorId() != null) {
             entity.setAssigneeId(entity.getCreatorId());
         }
-        transition(entity, deferred ? BugStatus.DEFERRED.name() : BugStatus.PENDING_VERIFY.name());
         entity.setUpdatedBy(CurrentUserContext.userIdOrNull());
         bugMapper.updateById(entity);
         operationLogService.record("bug", "Bug", id, "UPDATE_STATUS",

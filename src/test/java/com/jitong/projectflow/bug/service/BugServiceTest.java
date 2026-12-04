@@ -47,6 +47,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -191,14 +192,25 @@ class BugServiceTest {
     }
 
     @Test
-    void otherResolutionDefaultsAssigneeToCreator() {
-        CurrentUserContext.set(2002L);
+    void currentAssigneeCanResolveAndDefaultAssigneeToCreator() {
         BugEntity bug = bug(10L);
         when(bugMapper.selectById(10L)).thenReturn(bug);
+        BusinessAccessService access = new BusinessAccessService(projectMapper);
+        doAnswer(invocation -> {
+            access.requireBugEdit(invocation.getArgument(0));
+            return null;
+        }).when(businessAccessService).requireBugEdit(bug);
         BugResolveRequest request = new BugResolveRequest();
         request.setSolution("RESOLVED");
         request.setResolvedDate(LocalDate.of(2026, 11, 30));
 
+        CurrentUserContext.set(3003L);
+        assertThatThrownBy(() -> bugService.resolve(10L, request))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.FORBIDDEN));
+        verify(bugMapper, never()).updateById(any(BugEntity.class));
+
+        CurrentUserContext.set(2002L);
         bugService.resolve(10L, request);
 
         assertThat(bug.getStatus()).isEqualTo("PENDING_VERIFY");
