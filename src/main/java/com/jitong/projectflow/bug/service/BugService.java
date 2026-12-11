@@ -124,7 +124,28 @@ public class BugService {
                 .filter(Objects::nonNull).collect(Collectors.toSet()));
         Map<Long, String> projectNames = batchProjectNames(records.stream()
                 .map(BugEntity::getProjectId).filter(Objects::nonNull).collect(Collectors.toSet()));
-        return PageUtils.toResult(page, records.stream().map(b -> toResponse(b, userNames, projectNames)).toList());
+        Set<Long> pendingBugIds = records.stream()
+                .filter(bug -> BugStatus.PENDING_FIX.name().equals(bug.getStatus()))
+                .map(BugEntity::getId).collect(Collectors.toSet());
+        Set<Long> reopenedBugIds = pendingBugIds.isEmpty() ? Set.of() : operationLogMapper.selectList(
+                new LambdaQueryWrapper<OperationLog>()
+                        .select(OperationLog::getBusinessId)
+                        .groupBy(OperationLog::getBusinessId)
+                        .eq(OperationLog::getBusinessType, "Bug")
+                        .in(OperationLog::getBusinessId, pendingBugIds)
+                        .and(log -> log.eq(OperationLog::getOperationType, "REOPEN")
+                                .or(statusLog -> statusLog.eq(OperationLog::getOperationType, "UPDATE_STATUS")
+                                        .and(content -> content
+                                                .likeRight(OperationLog::getContent, "Bug已关闭状态重新打开为待修复：")
+                                                .or().likeRight(OperationLog::getContent, "Bug状态由已关闭重新激活为待修复：")
+                                                .or().likeRight(OperationLog::getContent, "Bug状态由待验证重新激活为待修复：")
+                                                .or().likeRight(OperationLog::getContent, "Bug状态由已延期重新激活为待修复：")))))
+                .stream().map(OperationLog::getBusinessId).collect(Collectors.toSet());
+        return PageUtils.toResult(page, records.stream().map(bug -> {
+            BugResponse response = toResponse(bug, userNames, projectNames);
+            response.setReopened(reopenedBugIds.contains(bug.getId()));
+            return response;
+        }).toList());
     }
 
     public BugSummaryResponse summary(Long projectId) {

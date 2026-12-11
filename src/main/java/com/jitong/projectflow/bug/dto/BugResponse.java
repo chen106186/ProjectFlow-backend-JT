@@ -29,6 +29,8 @@ public class BugResponse {
     private String title;
     @Schema(description = "状态。")
     private String status;
+    @Schema(description = "待修复 Bug 是否有重新激活记录（仅分页列表填充）。")
+    private Boolean reopened;
     @Schema(description = "优先级，例如 LOW、MEDIUM、HIGH、URGENT。")
     private String priority;
     @Schema(description = "创建人 ID。")

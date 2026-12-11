@@ -9,6 +9,7 @@ import com.jitong.projectflow.bug.dto.BugUpdateRequest;
 import com.jitong.projectflow.bug.dto.BugResolveRequest;
 import com.jitong.projectflow.bug.dto.BugReopenRequest;
 import com.jitong.projectflow.bug.dto.BugQueryRequest;
+import com.jitong.projectflow.bug.dto.BugResponse;
 import com.jitong.projectflow.bug.dto.BugCreateRequest;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -26,6 +27,7 @@ import com.jitong.projectflow.bug.mapper.BugTaskMapper;
 import com.jitong.projectflow.task.mapper.TaskMapper;
 import com.jitong.projectflow.project.mapper.ProjectMapper;
 import com.jitong.projectflow.project.entity.ProjectEntity;
+import com.jitong.projectflow.system.entity.OperationLog;
 import com.jitong.projectflow.system.mapper.SystemUserMapper;
 import com.jitong.projectflow.system.mapper.OperationLogMapper;
 import com.jitong.projectflow.notice.domain.NoticeType;
@@ -288,6 +290,38 @@ class BugServiceTest {
         request.setStatus("PENDING_FIX");
         assertThat(bugService.list(request).records()).isEmpty();
         verify(businessAccessService, never()).readableProjectIdsSql();
+    }
+
+    @Test
+    void listMarksOnlyPendingBugsWithReopenLogs() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), OperationLog.class);
+        BugEntity reopened = bug(10L);
+        reopened.setSolution("CANNOT_REPRODUCE");
+        reopened.setResolvedDate(LocalDate.of(2026, 12, 1));
+        BugEntity pending = bug(11L);
+        BugEntity verifying = bug(12L);
+        verifying.setStatus(BugStatus.PENDING_VERIFY.name());
+        Page<BugEntity> page = new Page<>(1, 20, 3);
+        page.setRecords(List.of(reopened, pending, verifying));
+        when(bugMapper.selectPage(any(), any())).thenReturn(page);
+        when(operationLogMapper.selectList(any())).thenAnswer(invocation -> {
+            LambdaQueryWrapper<OperationLog> query = invocation.getArgument(0);
+            query.getSqlSegment();
+            assertThat(query.getParamNameValuePairs().values()).containsExactlyInAnyOrder(
+                    "Bug", 10L, 11L, "REOPEN", "UPDATE_STATUS", "Bug已关闭状态重新打开为待修复：%",
+                    "Bug状态由已关闭重新激活为待修复：%", "Bug状态由待验证重新激活为待修复：%",
+                    "Bug状态由已延期重新激活为待修复：%");
+            OperationLog log = new OperationLog();
+            log.setBusinessId(10L);
+            return List.of(log);
+        });
+
+        List<BugResponse> records = bugService.list(new BugQueryRequest()).records();
+
+        assertThat(records).extracting(BugResponse::getReopened).containsExactly(true, false, false);
+        assertThat(records.getFirst().getStatus()).isEqualTo(BugStatus.PENDING_FIX.name());
+        assertThat(records.getFirst().getSolution()).isEqualTo("CANNOT_REPRODUCE");
+        assertThat(records.getFirst().getResolvedDate()).isEqualTo(LocalDate.of(2026, 12, 1));
     }
 
     @Test
