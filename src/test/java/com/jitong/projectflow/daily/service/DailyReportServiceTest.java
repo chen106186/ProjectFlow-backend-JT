@@ -78,6 +78,24 @@ class DailyReportServiceTest {
     }
 
     @Test
+    void dailyReportScopePreservesReporterFilterOnlyForAllReportViewers() {
+        CurrentUserContext.set(1001L);
+        when(dailyReportMapper.selectPage(any(), any())).thenReturn(new Page<DailyReportEntity>());
+        when(businessAccessService.canViewAllDailyReports()).thenReturn(true);
+        DailyReportService service = service();
+        DailyReportQueryRequest query = new DailyReportQueryRequest();
+        service.list(query);
+        assertThat(query.getReporterId()).isNull();
+        query.setReporterId(1002L);
+        service.list(query);
+        assertThat(query.getReporterId()).isEqualTo(1002L);
+
+        when(businessAccessService.canViewAllDailyReports()).thenReturn(false);
+        service.list(query);
+        assertThat(query.getReporterId()).isEqualTo(1001L);
+    }
+
+    @Test
     void listReturnsPagedReports() {
         CurrentUserContext.set(1001L);
         DailyReportEntity report = new DailyReportEntity();

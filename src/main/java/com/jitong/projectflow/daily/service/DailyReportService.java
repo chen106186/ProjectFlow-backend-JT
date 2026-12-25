@@ -67,7 +67,7 @@ public class DailyReportService {
     }
 
     public PageResult<DailyReportResponse> list(DailyReportQueryRequest request) {
-        if (!businessAccessService.canViewAll()) {
+        if (!businessAccessService.canViewAllDailyReports()) {
             request.setReporterId(CurrentUserContext.userId());
         }
         Page<DailyReportEntity> page = dailyReportMapper.selectPage(PageUtils.toPage(request), buildQuery(request));
@@ -75,8 +75,7 @@ public class DailyReportService {
     }
 
     public List<DailyReportResponse> listMine() {
-        if (businessAccessService.canViewAll()) {
-            // 总经办/系统管理员：返回所有人的全部日报。
+        if (businessAccessService.canViewAllDailyReports()) {
             List<DailyReportEntity> entities = dailyReportMapper.selectList(
                     new LambdaQueryWrapper<DailyReportEntity>()
                             .orderByDesc(DailyReportEntity::getReportDate)

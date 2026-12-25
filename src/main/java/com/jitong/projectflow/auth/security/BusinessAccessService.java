@@ -130,9 +130,16 @@ public class BusinessAccessService {
         requireProjectRead(project);
     }
 
+    public boolean canViewAllDailyReports() {
+        if (canViewAll()) return true;
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_LEADER".equals(authority.getAuthority()));
+    }
+
     public void requireDailyReportRead(DailyReportEntity report) {
         Long userId = currentUserId();
-        if (canViewAll() || same(userId, report.getReporterId()) || same(userId, report.getCreatedBy())) return;
+        if (canViewAllDailyReports() || same(userId, report.getReporterId()) || same(userId, report.getCreatedBy())) return;
         throwForbidden();
     }
 

@@ -47,10 +47,7 @@ public class FileBusinessAccessService {
             case TASK -> access.requireTaskRead(require(tasks.selectById(businessId)));
             case BUG -> access.requireBugRead(require(bugs.selectById(businessId)));
             case REQUIREMENT -> access.requireRequirementRead(require(requirements.selectById(businessId)));
-            case DAILY_REPORT -> {
-                var report = require(dailyReports.selectById(businessId));
-                if (!access.canViewAll() && !userId.equals(report.getReporterId()) && !userId.equals(report.getCreatedBy())) deny();
-            }
+            case DAILY_REPORT -> access.requireDailyReportRead(require(dailyReports.selectById(businessId)));
             case PROJECT_REPORT -> {
                 var report = require(projectReports.selectById(businessId));
                 if (!access.canViewAll() && !userId.equals(report.getCreatedBy()) && !access.canReadProject(report.getProjectId())) deny();

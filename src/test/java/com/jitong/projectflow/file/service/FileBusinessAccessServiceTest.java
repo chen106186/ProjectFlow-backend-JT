@@ -44,6 +44,7 @@ class FileBusinessAccessServiceTest {
         when(dailyReports.selectById(5L)).thenReturn(report);
 
         assertThatCode(() -> service().requireRead("DAILY_REPORT", 5L)).doesNotThrowAnyException();
+        verify(access).requireDailyReportRead(report);
         assertThatThrownBy(() -> service().requireWrite("DAILY_REPORT", 5L))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("仅今天和昨天");
     }

@@ -2,6 +2,7 @@ package com.jitong.projectflow.auth.security;
 
 import com.jitong.projectflow.bug.entity.BugEntity;
 import com.jitong.projectflow.common.error.BusinessException;
+import com.jitong.projectflow.daily.entity.DailyReportEntity;
 import com.jitong.projectflow.file.entity.FileMetadata;
 import com.jitong.projectflow.project.entity.ProjectEntity;
 import com.jitong.projectflow.project.mapper.ProjectMapper;
@@ -32,6 +33,25 @@ class BusinessAccessServiceTest {
     void clearContext() {
         CurrentUserContext.clear();
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void departmentLeaderCanReadOtherDailyReportsWithoutGlobalOrWriteAccess() {
+        authenticate(1001L, "ROLE_LEADER");
+        BusinessAccessService access = new BusinessAccessService(projectMapper);
+        DailyReportEntity report = new DailyReportEntity();
+        report.setReporterId(1002L);
+        report.setCreatedBy(1002L);
+
+        assertThat(access.canViewAll()).isFalse();
+        assertThat(access.canViewAllDailyReports()).isTrue();
+        assertThatCode(() -> access.requireDailyReportRead(report)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> access.requireDailyReportManage(report)).isInstanceOf(BusinessException.class);
+
+        authenticate(1001L);
+        assertThatThrownBy(() -> access.requireDailyReportRead(report)).isInstanceOf(BusinessException.class);
+        authenticate(1001L, "data:view:all");
+        assertThat(access.canViewAllDailyReports()).isTrue();
     }
 
     @Test
